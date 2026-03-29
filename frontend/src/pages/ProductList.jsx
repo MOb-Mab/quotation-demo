@@ -10,6 +10,29 @@ import ExcelJS from 'exceljs';
 import * as XLSX from 'xlsx';
 import { useRole } from '../hooks/useRole';
 
+// ── helpers สำหรับอ่าน column ที่ชื่ออาจเปลี่ยนเมื่อ export จาก Google Sheets ──
+const normalizeKey = (key) =>
+  String(key).trim().replace(/\s*\*/g, '').replace(/\s+/g, ' ');
+
+const getNormalizedRow = (row) => {
+  const normalizedRow = {};
+  Object.keys(row).forEach(k => {
+    normalizedRow[normalizeKey(k)] = row[k];
+  });
+  return normalizedRow;
+};
+
+const getField = (row, ...keys) => {
+  const normalizedRow = getNormalizedRow(row);
+  for (const key of keys) {
+    const val = normalizedRow[normalizeKey(key)];
+    if (val !== undefined && val !== null && String(val).trim() !== '') {
+      return val;
+    }
+  }
+  return '';
+};
+
 export default function ProductList() {
   const [products, setProducts] = useState([]);
   const [search, setSearch] = useState('');
@@ -271,11 +294,12 @@ export default function ProductList() {
       const invalidProducts = [];
 
       rows.forEach((row) => {
+        // ✅ ใช้ getField แทนการอ่าน key ตรงๆ รองรับทุก format รวมถึง Google Sheets export
         const product = {
-          name:        row['ชื่อสินค้า *'] || row['ชื่อสินค้า']  || row['name']        || '',
-          description: row['รายละเอียด *'] || row['รายละเอียด'] || row['description'] || '',
-          price:       parseFloat(row['ราคา *'] || row['ราคา'] || row['ราคาทุน'] || row['price'] || 0),
-          unit:        row['หน่วย'] || row['unit'] || 'ชิ้น',
+          name:        String(getField(row, 'ชื่อสินค้า *', 'ชื่อสินค้า', 'name') || ''),
+          description: String(getField(row, 'รายละเอียด *', 'รายละเอียด', 'description') || ''),
+          price:       parseFloat(getField(row, 'ราคา *', 'ราคา', 'ราคาทุน', 'price') || 0),
+          unit:        String(getField(row, 'หน่วย', 'unit') || 'ชิ้น'),
         };
 
         const errors = [];
@@ -284,7 +308,6 @@ export default function ProductList() {
         if (isNaN(product.price) || product.price <= 0) errors.push('ราคาต้องมากกว่า 0');
 
         if (errors.length > 0) {
-          // เก็บแค่ชื่อ + errors ไม่เก็บ row number แล้ว
           invalidProducts.push({ name: product.name || '(ไม่มีชื่อ)', errors });
         } else {
           validProducts.push(product);
@@ -353,7 +376,11 @@ export default function ProductList() {
         const sheet = workbook.Sheets[workbook.SheetNames[0]];
         const rows = XLSX.utils.sheet_to_json(sheet, { range: 2 })
           .filter(row => {
-            const name = String(row['ชื่อสินค้า *'] || row['ชื่อสินค้า'] || row['name'] || '').trim();
+            // ✅ normalize key ก่อน filter ด้วย
+            const normalizedRow = getNormalizedRow(row);
+            const name = String(
+              normalizedRow['ชื่อสินค้า'] || normalizedRow['name'] || ''
+            ).trim();
             return name && !name.startsWith('สีน้ำเงิน');
           });
 
@@ -363,7 +390,7 @@ export default function ProductList() {
         }
 
         setConfirmPopup({
-          message: `กำลังนำเข้าสินค้าทั้งหมด ${rows.length} รายการ จากไฟล์"${file.name}"\n\nยืนยันการนำเข้า?`,
+          message: `กำลังนำเข้าสินค้าทั้งหมด ${rows.length} รายการ จากไฟล์ "${file.name}"\n\nยืนยันการนำเข้า?`,
           confirmLabel: 'นำเข้า',
           cancelLabel: 'ยกเลิก',
           onConfirm: () => {
@@ -567,18 +594,18 @@ export default function ProductList() {
 
       {/* Product List */}
       {filteredProducts.length === 0 ? (
-  <div className="text-center text-gray-400 py-20 flex flex-col items-center gap-4">
-    <p>ไม่พบสินค้า</p>
-    {isSelectMode && (
-      <button
-        onClick={() => navigate(-1)}
-        className="flex items-center gap-2 px-5 py-2.5 bg-yellow-400 hover:bg-yellow-500 text-black font-semibold rounded-xl transition-colors"
-      >
-        <FiArrowLeft size={16} />กลับไปหน้าสร้างใบเสนอราคา
-      </button>
-    )}
-  </div>
-) : (
+        <div className="text-center text-gray-400 py-20 flex flex-col items-center gap-4">
+          <p>ไม่พบสินค้า</p>
+          {isSelectMode && (
+            <button
+              onClick={() => navigate(-1)}
+              className="flex items-center gap-2 px-5 py-2.5 bg-yellow-400 hover:bg-yellow-500 text-black font-semibold rounded-xl transition-colors"
+            >
+              <FiArrowLeft size={16} />กลับไปหน้าสร้างใบเสนอราคา
+            </button>
+          )}
+        </div>
+      ) : (
         <div className="grid grid-cols-1 md:grid-cols-3 lg:grid-cols-4 gap-6">
           {filteredProducts.map((product) => {
             const isSelected = selectedProducts[product._id];
@@ -697,7 +724,7 @@ export default function ProductList() {
         </div>
       )}
 
-      {/* Import Warning Modal — แสดงแค่ชื่อสินค้า + error ไม่แสดง row number */}
+      {/* Import Warning Modal */}
       {importWarning && (
         <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50">
           <div className="bg-white rounded-xl shadow-xl p-6 w-full max-w-lg mx-4">
